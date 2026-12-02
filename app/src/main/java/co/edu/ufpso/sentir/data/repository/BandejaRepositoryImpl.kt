@@ -20,8 +20,28 @@ class BandejaRepositoryImpl(
                 estado = tab.estado,
                 severidad = severidad.valor,
                 pagina = 1,
-                limite = 50,
+                limite = 100,
             )
+        }
+        return respuesta.fold(
+            onSuccess = { pagina -> Result.success(pagina.elementos) },
+            onFailure = { error -> Result.failure(mapError(error)) },
+        )
+    }
+
+    override suspend fun pendientes(): Result<List<ResumenSolicitud>> {
+        val respuesta = safeApiCall {
+            api.bandeja(estado = "pendiente", pagina = 1, limite = 100)
+        }
+        return respuesta.fold(
+            onSuccess = { pagina -> Result.success(pagina.elementos) },
+            onFailure = { error -> Result.failure(mapError(error)) },
+        )
+    }
+
+    override suspend fun enAtencion(): Result<List<ResumenSolicitud>> {
+        val respuesta = safeApiCall {
+            api.bandeja(estado = "en_atencion", pagina = 1, limite = 100)
         }
         return respuesta.fold(
             onSuccess = { pagina -> Result.success(pagina.elementos) },

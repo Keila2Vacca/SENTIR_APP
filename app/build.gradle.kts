@@ -2,6 +2,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.google.services)
 }
 
 android {
@@ -23,6 +24,8 @@ android {
         buildConfigField("String", "IDENTIDAD_URL", "\"https://sentirbk.vercel.app\"")
         buildConfigField("String", "ASISTENCIA_URL", "\"https://sentirbk-y7ar.vercel.app\"")
         buildConfigField("String", "PERSONAS_URL", "\"https://sentirbk-ol4u.vercel.app\"")
+        buildConfigField("String", "RECURSOS_URL", "\"https://sentirbk-sttl.vercel.app\"")
+        buildConfigField("String", "ALERTAS_URL", "\"https://sentir-alertas.onrender.com\"")
     }
 
     buildTypes {
@@ -65,6 +68,8 @@ dependencies {
     implementation(libs.retrofit.kotlinx.serialization)
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+    implementation(libs.osmdroid.android)
+    implementation(libs.firebase.messaging)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import co.edu.ufpso.sentir.data.model.ResumenSolicitud
 import co.edu.ufpso.sentir.data.model.StoredSession
+import co.edu.ufpso.sentir.data.realtime.EventoRealtime
+import co.edu.ufpso.sentir.data.realtime.RealtimeClient
 import co.edu.ufpso.sentir.data.repository.SessionManager
 import co.edu.ufpso.sentir.domain.model.BandejaTab
 import co.edu.ufpso.sentir.domain.model.SeveridadFiltro
 import co.edu.ufpso.sentir.domain.repository.BandejaRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -20,6 +23,7 @@ data class BandejaUiState(
     val tab: BandejaTab = BandejaTab.NUEVAS,
     val severidad: SeveridadFiltro = SeveridadFiltro.TODOS,
     val reportes: List<ResumenSolicitud> = emptyList(),
+    val pendientes: List<ResumenSolicitud> = emptyList(),
     val cargando: Boolean = false,
     val refrescando: Boolean = false,
     val error: String? = null,
@@ -29,8 +33,11 @@ data class BandejaUiState(
 class BandejaViewModel(
     private val bandejaRepository: BandejaRepository,
     sessionManager: SessionManager,
+    private val realtimeClient: RealtimeClient,
+    tabInicial: BandejaTab = BandejaTab.NUEVAS,
 ) : ViewModel() {
-    private val _uiState = MutableStateFlow(BandejaUiState())
+    private val _uiState = MutableStateFlow(BandejaUiState(tab = tabInicial))
+    private var cargaJob: Job? = null
 
     val uiState: StateFlow<BandejaUiState> = combine(
         sessionManager.session,
@@ -39,36 +46,69 @@ class BandejaViewModel(
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = BandejaUiState(),
+            initialValue = BandejaUiState(tab = tabInicial),
         )
 
     init {
-        // Carga inicial al entrar a la pantalla. No hay temporizadores ni polling.
+        // Carga inicial al abrir la pantalla. Sin temporizadores ni polling.
         cargar()
+        cargarPendientes()
+        observarRealtime()
+    }
+
+    private fun observarRealtime() {
+        viewModelScope.launch {
+            realtimeClient.eventos.collect { evento ->
+                when (evento) {
+                    is EventoRealtime.Autenticado -> {
+                        cargar(silencioso = true)
+                        cargarPendientes()
+                    }
+
+                    is EventoRealtime.Evento -> when (evento.nombre) {
+                        "solicitud.creada",
+                        "solicitud.estado_cambiado",
+                        "solicitud.severidad_cambiada",
+                        -> {
+                            cargar(silencioso = true)
+                            cargarPendientes()
+                        }
+                    }
+
+                    else -> Unit
+                }
+            }
+        }
     }
 
     fun cambiarTab(tab: BandejaTab) {
         if (_uiState.value.tab == tab) return
-        _uiState.update { it.copy(tab = tab) }
+        _uiState.update { it.copy(tab = tab, reportes = emptyList()) }
         cargar()
     }
 
     fun cambiarSeveridad(severidad: SeveridadFiltro) {
         if (_uiState.value.severidad == severidad) return
         _uiState.update { it.copy(severidad = severidad) }
-        cargar()
+        cargar(silencioso = true)
     }
 
-    fun refrescar() = cargar(esRefresh = true)
+    fun refrescar() {
+        cargar(esRefresh = true)
+        cargarPendientes()
+    }
 
-    private fun cargar(esRefresh: Boolean = false) {
+    private fun cargar(silencioso: Boolean = false, esRefresh: Boolean = false) {
+        cargaJob?.cancel()
         val actual = _uiState.value
-        if (actual.cargando || actual.refrescando) return
 
-        viewModelScope.launch {
+        cargaJob = viewModelScope.launch {
             _uiState.update {
-                if (esRefresh) it.copy(refrescando = true, error = null)
-                else it.copy(cargando = true, error = null)
+                when {
+                    esRefresh -> it.copy(refrescando = true, error = null)
+                    silencioso -> it.copy(error = null)
+                    else -> it.copy(cargando = true, error = null)
+                }
             }
 
             val resultado = bandejaRepository.cargar(actual.tab, actual.severidad)
@@ -94,6 +134,14 @@ class BandejaViewModel(
                     }
                 },
             )
+        }
+    }
+
+    private fun cargarPendientes() {
+        viewModelScope.launch {
+            bandejaRepository.pendientes().onSuccess { nuevos ->
+                _uiState.update { it.copy(pendientes = nuevos) }
+            }
         }
     }
 }

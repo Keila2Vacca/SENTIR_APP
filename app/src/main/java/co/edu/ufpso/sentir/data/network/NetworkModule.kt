@@ -51,6 +51,19 @@ class UnauthorizedInterceptor(private val onUnauthorized: () -> Unit) : Intercep
 }
 
 object NetworkModule {
+    /**
+     * Configuración tolerante a propósito: el backend de producción agrega
+     * campos nuevos y a veces manda `null` en campos que la app espera con
+     * valor por defecto. Sin esto, un solo campo así tumba la pantalla entera
+     * con "Ocurrió un error inesperado".
+     */
+    val json: Json = Json {
+        ignoreUnknownKeys = true // campos nuevos del backend se ignoran
+        coerceInputValues = true // null en campo no anulable -> valor por defecto
+        isLenient = true // tolera números entre comillas o formatos sueltos
+        explicitNulls = false // no enviar "campo": null en los cuerpos
+    }
+
     fun okHttpClient(
         tokenHolder: TokenHolder,
         onUnauthorized: () -> Unit,
@@ -74,7 +87,6 @@ object NetworkModule {
         .build()
 
     fun retrofit(baseUrl: String, client: OkHttpClient): Retrofit {
-        val json = Json { ignoreUnknownKeys = true }
         return Retrofit.Builder()
             .baseUrl(baseUrl.trimEnd('/') + "/")
             .client(client)

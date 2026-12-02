@@ -12,21 +12,21 @@ App Android para el **operador del equipo de emergencias**: inicia sesión, ve l
 
 ## Estado del backend
 
-El backend tiene cinco servicios y **hoy tres están publicados**:
+El backend tiene cinco servicios y **los cinco están publicados**:
 
-- **Disponibles:** Identidad (inicio de sesión), Asistencia (bandeja, detalle y gestión de reportes) y Personas (persona afectada y perfil médico). Con ellos se pueden construir las pantallas 1, 2, 3 y 6.
-- **En desarrollo:** Recursos (pantallas 4 y 5, inventario y apoyo entre compañeros) y Alertas (tiempo real y notificaciones push).
+- Identidad (inicio de sesión), Asistencia (bandeja, detalle y gestión de reportes), Personas (persona afectada y perfil médico) y Recursos (inventario, unidades y apoyo entre compañeros), en Vercel.
+- Alertas (avisos en tiempo real por WebSocket y notificaciones push), en Render.
 
-Para las pantallas 4 y 5, construye la interfaz con datos de ejemplo y deja la llamada a la API como `TODO(backend)`. Este archivo se actualizará con sus rutas cuando estén publicados.
+Las notificaciones push ya están configuradas en el servidor (proyecto de Firebase con el paquete `co.edu.ufpso.sentir`). Para recibirlas, la app necesita el `google-services.json` que entrega el equipo SOA y registrar el celular (sección Alertas).
 
 ## Reglas que no se rompen
 
 1. **La app nunca se conecta a la base de datos.** Nada de Supabase, PostgreSQL, JDBC ni SDK de base de datos. Todo pasa por la API HTTPS de los servicios. Si una tarea parece pedir acceso a la base, detente y pregunta.
 2. **No inventes rutas ni campos.** Usa solo lo que aparece en este archivo o en el OpenAPI de cada servicio (`/openapi.json`). Si falta algo, deja un `TODO(backend)` y avísale al usuario.
-3. **Ninguna credencial en el código.** Ni contraseñas, ni tokens, ni la cuenta de demostración, ni en el código, ni en `strings.xml`, ni en pruebas. Las URL base van en `BuildConfig` (`IDENTIDAD_URL`, `ASISTENCIA_URL` y `PERSONAS_URL` en `build.gradle.kts`).
+3. **Ninguna credencial en el código.** Ni contraseñas, ni tokens, ni la cuenta de demostración, ni en el código, ni en `strings.xml`, ni en pruebas. Las URL base van en `BuildConfig` (`IDENTIDAD_URL`, `ASISTENCIA_URL`, `PERSONAS_URL` y `RECURSOS_URL` en `build.gradle.kts`).
 4. **El token vive en memoria o cifrado.** Guárdalo con DataStore cifrado o con Android Keystore. Nunca en `SharedPreferences` en texto plano.
 5. **No escribas datos sensibles en los logs.** Ni el token, ni el encabezado `Authorization`, ni datos del perfil médico. Si usas `HttpLoggingInterceptor`, ponlo en `Level.BASIC` y quita `Authorization` con `redactHeader`.
-6. **Nada de consultas periódicas.** Está acordado que la app no consulta la API con un temporizador. Mientras no exista el canal en tiempo real, la bandeja se recarga al abrir la pantalla y con deslizar para actualizar.
+6. **Nada de consultas periódicas.** Está acordado que la app no consulta la API con un temporizador. Los cambios llegan por el canal en tiempo real de Alertas. La app pide la lista completa al abrir la pantalla y al reconectarse al canal; deslizar hacia abajo también la recarga.
 7. Solo HTTPS. No agregues `usesCleartextTraffic`.
 
 ## Servicios
@@ -36,10 +36,10 @@ Para las pantallas 4 y 5, construye la interfaz con datos de ejemplo y deja la l
 | Identidad | `https://sentirbk.vercel.app` | En producción |
 | Asistencia | `https://sentirbk-y7ar.vercel.app` | En producción |
 | Personas | `https://sentirbk-ol4u.vercel.app` | En producción |
-| Recursos | por definir | En desarrollo |
-| Alertas (WebSocket y push) | por definir | En desarrollo |
+| Recursos | `https://sentirbk-sttl.vercel.app` | En producción |
+| Alertas (WebSocket y push) | `https://sentir-alertas.onrender.com` | En producción |
 
-Cada servicio publica su documentación en `/docs` (Swagger) y su contrato en `/openapi.json`. Para Recursos y Alertas, prepara la capa de datos con interfaces y `TODO(backend)`, pero no llames a URL inventadas.
+Cada servicio publica su documentación en `/docs` (Swagger) y su contrato en `/openapi.json`.
 
 ## Reglas comunes de la API
 
@@ -228,6 +228,247 @@ El `id_ciudadano` sale del detalle del reporte: `ciudadano.id`. El botón "Ver p
 | 404 `PERFIL_NO_REGISTRADO` | "Esta persona no registró perfil médico". Muestra el nombre que ya viene en el detalle del reporte. |
 | 503 `SERVICIO_NO_DISPONIBLE` | "No se pudo verificar el reporte; intenta de nuevo", con botón de reintentar. |
 
+## Recursos: inventario, unidades y apoyo (pantallas 4 y 5)
+
+### Textos para mostrar
+
+| Campo | Valor | Texto |
+|---|---|---|
+| `categoria` | `brigada` | Brigada |
+| | `vehiculo_socorro` | Vehículo de socorro |
+| | `equipo_tactico` | Equipo táctico |
+| | `equipamiento_rescate` | Herramientas y equipamiento de rescate |
+| `especialidades`, `tipos_apoyo` | `rescate_busqueda` | Rescate y búsqueda |
+| | `atencion_medica` | Atención médica |
+| | `control_incendio` | Control de incendio |
+| | `logistica_traslado` | Logística y traslado |
+| `estado` de unidad | `disponible`, `ocupada`, `mantenimiento`, `fuera_servicio` | Disponible, Ocupada, Mantenimiento, Fuera de servicio |
+
+### Inventario (pantalla 4)
+
+`GET {RECURSOS_URL}/v1/inventario`
+
+```json
+{
+  "total_unidades": 16, "operativas": 12, "porcentaje_operativo": 75,
+  "por_estado": { "disponible": 12, "ocupada": 0, "mantenimiento": 2, "fuera_servicio": 2 },
+  "por_categoria": [
+    { "categoria": "vehiculo_socorro", "total": 6, "disponible": 5, "ocupada": 0, "mantenimiento": 0, "fuera_servicio": 1 }
+  ],
+  "personal": { "total": 48, "disponible": 38 }
+}
+```
+
+- `por_categoria` trae siempre las cuatro categorías, aunque alguna esté en cero.
+- "Operativas" son las disponibles más las ocupadas. Usa `porcentaje_operativo` tal como viene.
+- El personal se cuenta en personas, aparte de las unidades. No lo sumes al total de unidades.
+- El operador **no** modifica el inventario: registrar unidades y pasarlas a mantenimiento es tarea del administrador. Los botones `+` y `-` del mockup no tienen ruta para el operador; quítalos o déjalos solo como navegación al listado.
+
+Para listar las unidades de una categoría: `GET {RECURSOS_URL}/v1/unidades?categoria=vehiculo_socorro`. También se puede filtrar por `estado` y `especialidad`.
+
+```json
+{
+  "total": 1, "pagina": 1, "limite": 50,
+  "elementos": [
+    {
+      "id": "e81b4c27-9d03-4a6f-b5e2-6c0f1a8d7392", "nombre": "Brigada Central", "categoria": "brigada",
+      "especialidades": ["rescate_busqueda", "atencion_medica"], "personal": 6, "estado": "disponible",
+      "base": { "latitud": 7.888611, "longitud": -72.496944, "direccion": "Estación de Bomberos, Av. 0, Cúcuta" }
+    }
+  ]
+}
+```
+
+### Unidades cercanas a un reporte (opcional)
+
+Acordado con el equipo de Tópicos: la sección "Equipos cercanos disponibles" **sale de la pantalla de Apoyo**. Esta ruta queda disponible por si la quieren usar al tomar un reporte, para elegir qué vehículos o equipos enviar.
+
+`GET {RECURSOS_URL}/v1/unidades?cerca_de={id_solicitud}&estado=disponible&especialidad=rescate_busqueda`
+
+Con `cerca_de`, la lista viene ordenada de la más cercana a la más lejana y cada unidad trae dos campos más:
+
+```json
+{ "distancia_km": 2.4, "tiempo_estimado_min": 5 }
+```
+
+La distancia es en línea recta y el tiempo supone 30 km/h. Muéstralos como aproximados: "2,4 km · ~5 min". Pueden venir en `null` si el reporte solo tiene dirección escrita.
+
+### Asignar unidades al tomar un reporte
+
+Tomar un reporte y asignarle unidades son dos llamadas separadas:
+
+1. `PATCH {ASISTENCIA_URL}/v1/solicitudes/{id}/estado` con `{"estado": "en_atencion"}`.
+2. `POST {RECURSOS_URL}/v1/asignaciones` con las unidades elegidas:
+
+```json
+{ "solicitud_id": "3f6b2c1e-8a4d-4b7e-9c55-1d2e3f4a5b6c", "unidad_ids": ["e81b4c27-9d03-4a6f-b5e2-6c0f1a8d7392"] }
+```
+
+Responde 201 con la asignación y sus unidades, ya en estado `ocupada`. Si el paso 2 falla, el reporte sigue tomado: muestra el error y deja reintentar la asignación sin volver a tomar el reporte.
+
+- Es **todo o nada**: si una sola unidad dejó de estar disponible, no se asigna ninguna y llega 409 `UNIDAD_NO_DISPONIBLE`. En `error.detalles.no_disponibles` viene la lista con `id`, `nombre` y `estado`. Recarga los equipos cercanos y deja elegir de nuevo.
+- Solo el responsable del reporte asigna. Otro operador recibe 403 `NO_ES_RESPONSABLE`.
+- Un reporte que no está en atención responde 409 `SOLICITUD_NO_EN_ATENCION`.
+- Máximo 10 unidades por asignación.
+
+### Liberar unidades al cerrar un reporte
+
+Las unidades no se liberan solas. Después de marcar el reporte como `atendido` o `descartado`:
+
+1. `GET {RECURSOS_URL}/v1/asignaciones?solicitud_id={id}&estado=activa`. Trae también las asignaciones que crearon otros operadores por un pedido de apoyo.
+2. Para cada una: `PATCH {RECURSOS_URL}/v1/asignaciones/{id_asignacion}` con `{"estado": "finalizada"}`. Sus unidades vuelven a `disponible`.
+
+Si alguna falla, reintenta. Un 409 `ASIGNACION_FINALIZADA` significa que ya estaba liberada y se puede ignorar.
+
+### Apoyo entre compañeros (pantalla 5): por cupos de personas
+
+El esquema lo propusieron ustedes: un pedido pide N personas, cada operador que decide ir ocupa los cupos de las personas que lleva, el pedido sigue abierto mientras falten ("Faltan 2 de 3") y pasa a **cubierta** al completarse. Nadie se suma dos veces.
+
+**Pedir refuerzos:** `POST {RECURSOS_URL}/v1/solicitudes-apoyo`
+
+```json
+{
+  "solicitud_id": "3f6b2c1e-8a4d-4b7e-9c55-1d2e3f4a5b6c",
+  "tipos_apoyo": ["rescate_busqueda", "logistica_traslado"],
+  "personal_adicional": 3,
+  "prioridad": "alto",
+  "mensaje": "Se necesita equipo con herramientas de corte, hay dos personas atrapadas."
+}
+```
+
+- `personal_adicional` son los cupos: de 1 a 100.
+- `prioridad` usa la **misma escala que la severidad**: `critico`, `alto`, `medio`, `bajo`. El mockup muestra Alta, Media y Baja; cámbialo a los cuatro niveles. "alta" responde 422.
+- Solo lo pide el responsable de un reporte en atención. El selector "Emergencia a atender" debe listar solo sus reportes en atención.
+- **No pidas la ubicación en el formulario.** El backend copia la dirección y las coordenadas de la emergencia; nadie tiene que escribirlas.
+
+**Ver los pedidos:** `GET {RECURSOS_URL}/v1/solicitudes-apoyo?orden=distancia`
+
+```json
+{
+  "total": 1, "pagina": 1, "limite": 50,
+  "referencia": { "solicitud_id": "9c0e...", "codigo": "SEN-0051" },
+  "elementos": [
+    {
+      "id": "4b9e1d70-2c8a-4f35-8e16-d07a3b5c9f21",
+      "codigo_solicitud": "SEN-0042",
+      "tipos_apoyo": ["rescate_busqueda"],
+      "personal_adicional": 3, "personal_asignado": 1, "faltan": 2,
+      "prioridad": "alto", "estado": "abierta",
+      "mensaje": "Se necesita equipo con herramientas de corte.",
+      "ubicacion": { "latitud": 7.893912, "longitud": -72.507834, "direccion": "Calle 10 # 4-32, barrio La Cabrera, Cúcuta" },
+      "distancia_km": 1.8,
+      "aceptado_por_mi": false,
+      "aceptaciones": [ { "operador": { "id": "...", "nombre_completo": "Diego Pacheco" }, "personas": 1, "asignacion_id": null, "fecha": "2026-11-20T14:02:00Z" } ],
+      "solicitante": { "id": "...", "nombre_completo": "Laura Sanjuán" },
+      "creada_en": "2026-11-20T14:00:00Z"
+    }
+  ]
+}
+```
+
+- Muestra en cada tarjeta la **dirección**, la **distancia** y "Faltan {faltan} de {personal_adicional}". Con eso cada operador decide si va.
+- `distancia_km` se mide desde la emergencia que **ese operador** está atendiendo (`referencia`). Si no atiende ninguna, viene en `null` y `referencia` también: muestra solo la dirección.
+- `orden=distancia` pone primero los más cercanos; sin el parámetro se ordena por prioridad. `estado` puede ser `abierta` (por defecto), `cubierta` o `cancelada`.
+- Si `aceptado_por_mi` es `true`, cambia el botón por "Ya te sumaste".
+- El detalle de un pedido es `GET {RECURSOS_URL}/v1/solicitudes-apoyo/{id}`, con la misma forma.
+
+**Sumarse ("Voy"):** `POST {RECURSOS_URL}/v1/solicitudes-apoyo/{id}/aceptaciones`
+
+```json
+{ "personas": 1 }
+```
+
+- `personas` es lo único que cuenta para los cupos (1 por defecto). Pregúntalo con un selector "¿Con cuántas personas vas?".
+- Opcionalmente puede enviar vehículos o equipos con `"unidad_ids": [...]`. Quedan asignados a la emergencia, pero **no** cambian el conteo de personas.
+- Responde 201 con el pedido actualizado. Si con esta aceptación se completan los cupos, `estado` viene en `cubierta`.
+
+**Cancelar:** quien lo pidió envía `{"estado": "cancelada"}` a `PATCH {RECURSOS_URL}/v1/solicitudes-apoyo/{id}`. Solo cierra los cupos que faltan: quienes ya aceptaron siguen yendo.
+
+| HTTP y `codigo` | Qué mostrar |
+|---|---|
+| 409 `APOYO_CUBIERTO` | "Esta solicitud de apoyo ya está cubierta en su totalidad". Viene así en `mensaje`. Recarga la lista. |
+| 409 `YA_ACEPTADO` | "Ya te sumaste a este pedido". |
+| 409 `APOYO_CANCELADO` | "Quien pidió el apoyo lo canceló". |
+| 403 `ES_EL_SOLICITANTE` | "No puedes sumarte a tu propio pedido". |
+| 403 `NO_ES_SOLICITANTE` | "Solo quien pidió el apoyo puede cancelarlo". |
+| 409 `SOLICITUD_NO_EN_ATENCION` | "El reporte ya fue cerrado". |
+| 409 `UNIDAD_NO_DISPONIBLE` | Alguna unidad enviada ya no está disponible; no se sumó nada. Recarga y vuelve a intentar. |
+
+La lista de pedidos se actualiza sola con los eventos `apoyo.solicitado` y `apoyo.actualizado` del canal en tiempo real (sección Alertas).
+
+## Alertas: tiempo real y notificaciones
+
+`ALERTAS_URL` = `https://sentir-alertas.onrender.com`. Agrégala a `BuildConfig` como las demás.
+
+### Canal en tiempo real
+
+1. Después de iniciar sesión, abre un WebSocket con OkHttp a `wss://sentir-alertas.onrender.com/v1/canal`.
+2. En los primeros 5 segundos envía el token **como mensaje**, nunca en la URL:
+
+```json
+{ "tipo": "autenticar", "token": "eyJhbGciOiJIUzI1NiIs..." }
+```
+
+3. El servidor responde `{"tipo": "autenticado", "rol": "operador"}`. Desde ahí, llegan eventos.
+4. Cada 30 segundos envía `{"tipo": "ping"}`; el servidor contesta `{"tipo": "pong"}`.
+
+Si el servidor rechaza la conexión, **primero envía un mensaje de error** y después cierra:
+
+```json
+{ "tipo": "error", "codigo": "NO_AUTENTICADO", "mensaje": "Se esperaba {\"tipo\": \"autenticar\", \"token\": ...} con un token válido." }
+```
+
+- `NO_AUTENTICADO`: el token falta o ya no es válido. Borra el token, vuelve al inicio de sesión y **no reconectes**.
+- `ROL_NO_PERMITIDO`: el token no es de operador. Igual que el anterior.
+- Decide con el mensaje y no con el código de cierre (4401 o 4403): el proxy de Render no siempre reenvía el código.
+
+Render apaga el servicio gratuito tras 15 minutos sin uso: la primera conexión puede tardar hasta un minuto. Usa un `connectTimeout` de 60 segundos para el WebSocket.
+
+### Eventos
+
+Todos llegan en el mismo sobre:
+
+```json
+{
+  "tipo": "evento",
+  "id_evento": "5d2a8f60-3b7c-4e19-9a04-c81f6e2b7d35",
+  "nombre": "solicitud.creada",
+  "version": 1,
+  "fecha": "2026-11-20T13:42:03Z",
+  "datos": { "id": "3f6b2c1e-8a4d-4b7e-9c55-1d2e3f4a5b6c", "codigo": "SEN-0042", "estado": "pendiente", "severidad": "alto" }
+}
+```
+
+| `nombre` | Qué hacer en la app |
+|---|---|
+| `solicitud.creada` | Agregar la tarjeta a la bandeja. `datos` tiene la misma forma que un elemento de `GET /v1/solicitudes`. |
+| `solicitud.estado_cambiado` | Mover la tarjeta: `estado_nuevo` dice a qué pestaña va; `responsable` dice quién la tomó. |
+| `solicitud.severidad_cambiada` | Cambiar la etiqueta de severidad y reordenar. |
+| `apoyo.solicitado` | Agregar el pedido a la pestaña Apoyo. |
+| `apoyo.actualizado` | Actualizar "Faltan X de Y" y el estado (`cubierta`, `cancelada`). |
+
+Reglas:
+- Al conectarte y **en cada reconexión**, pide `GET /v1/solicitudes` y reemplaza la lista: los eventos que pasaron mientras estabas desconectado no se repiten.
+- Si recibes un `id_evento` que ya procesaste, ignóralo.
+- Si la conexión se cae, reintenta a los 1, 2, 4 y 8 segundos, y luego cada 30.
+- Ningún evento trae datos personales ni el perfil médico: para eso se pide el detalle por HTTPS.
+
+### Notificaciones push
+
+Para que el operador se entere con la app cerrada (emergencias críticas o altas y pedidos de apoyo):
+
+1. El equipo SOA entrega `google-services.json`: va en la carpeta `app/`. Agrega el plugin de Google Services y la dependencia `firebase-messaging` (con el BoM de Firebase).
+2. Crea el canal de notificaciones de Android con el id `emergencias` e importancia alta.
+3. Después de iniciar sesión, obtén el token con `FirebaseMessaging.getInstance().token` y regístralo:
+
+`POST {ALERTAS_URL}/v1/dispositivos` con `{"token_fcm": "...", "plataforma": "android"}` → 201.
+
+4. Al cerrar sesión: `DELETE {ALERTAS_URL}/v1/dispositivos/{token_fcm}` → 204.
+5. Si Firebase entrega un token nuevo (`onNewToken`), vuelve a registrarlo.
+6. Al tocar la notificación, abre la pantalla con los datos que trae: `evento`, `solicitud_id` o `apoyo_id`, `codigo` y `severidad`. Pide el resto por HTTPS.
+
+Pide permiso de notificaciones (`POST_NOTIFICATIONS`) en Android 13 o superior.
+
 ## Errores: forma común
 
 Todos los servicios responden los errores así:
@@ -258,10 +499,11 @@ La primera petición después de un rato sin uso puede tardar unos segundos, mie
 | 2. Panel de reportes | `GET /v1/solicitudes` (Asistencia) | Disponible |
 | 6. Detalle del reporte | `GET /v1/solicitudes/{id}`, `PATCH .../estado`, `PATCH .../severidad`, `POST .../observaciones` | Disponible |
 | 3. Persona afectada | `GET /v1/perfiles/{id_ciudadano}` (Personas) | Disponible |
-| 4. Inventario | `GET /v1/inventario` (Recursos) | Pendiente |
-| 5. Apoyo entre compañeros | `POST /v1/solicitudes-apoyo`, `GET /v1/unidades?cerca_de=...` (Recursos) | Pendiente |
-| Tiempo real | WebSocket de Alertas | Pendiente |
-| Notificaciones push | Firebase Cloud Messaging y `POST /v1/dispositivos` (Alertas) | Pendiente |
+| 4. Inventario | `GET /v1/inventario`, `GET /v1/unidades` (Recursos) | Disponible |
+| 5. Apoyo entre compañeros | `POST`, `GET` y `PATCH /v1/solicitudes-apoyo`, `POST .../aceptaciones` (Recursos) | Disponible |
+| 6. Asignar y liberar unidades | `POST`, `GET` y `PATCH /v1/asignaciones` (Recursos) | Disponible |
+| Tiempo real | WebSocket de Alertas | Disponible |
+| Notificaciones push | Firebase Cloud Messaging y `POST /v1/dispositivos` (Alertas) | Disponible en el servidor; falta integrarlo en la app |
 
 ## Ejemplo de interfaz Retrofit
 
@@ -301,11 +543,48 @@ interface PersonasApi {
     suspend fun personaAfectada(@Path("idCiudadano") idCiudadano: String): PerfilPersona
 }
 
+interface RecursosApi {
+    @GET("v1/inventario")
+    suspend fun inventario(): Inventario
+
+    @GET("v1/unidades")
+    suspend fun unidades(
+        @Query("cerca_de") cercaDe: String? = null,
+        @Query("estado") estado: String? = null,
+        @Query("especialidad") especialidad: String? = null,
+        @Query("categoria") categoria: String? = null,
+    ): Pagina<Unidad>
+
+    @POST("v1/asignaciones")
+    suspend fun asignar(@Body asignacion: NuevaAsignacion): Asignacion
+
+    @GET("v1/asignaciones")
+    suspend fun asignaciones(@Query("solicitud_id") solicitudId: String, @Query("estado") estado: String? = "activa"): Pagina<Asignacion>
+
+    @PATCH("v1/asignaciones/{id}")
+    suspend fun finalizar(@Path("id") id: String, @Body cambio: CambioAsignacion = CambioAsignacion("finalizada")): Asignacion
+
+    @POST("v1/solicitudes-apoyo")
+    suspend fun pedirApoyo(@Body apoyo: NuevoApoyo): Apoyo
+
+    @GET("v1/solicitudes-apoyo")
+    suspend fun apoyos(@Query("estado") estado: String = "abierta", @Query("orden") orden: String = "distancia"): ListaApoyos
+
+    @GET("v1/solicitudes-apoyo/{id}")
+    suspend fun apoyo(@Path("id") id: String): Apoyo
+
+    @POST("v1/solicitudes-apoyo/{id}/aceptaciones")
+    suspend fun sumarme(@Path("id") id: String, @Body aceptacion: Aceptacion): Apoyo // Aceptacion(personas = 1)
+
+    @PATCH("v1/solicitudes-apoyo/{id}")
+    suspend fun cancelarApoyo(@Path("id") id: String, @Body cambio: CambioApoyo = CambioApoyo("cancelada")): Apoyo
+}
+
 @Serializable
 data class CambioEstado(val estado: String, val motivo: String? = null)
 ```
 
-Usa una instancia de Retrofit por URL base (Identidad, Asistencia y Personas), que compartan el mismo `OkHttpClient` con el interceptor del token. Un error HTTP llega como `HttpException`: lee `errorBody()` y conviértelo a la forma común de errores.
+Usa una instancia de Retrofit por URL base (Identidad, Asistencia, Personas y Recursos), que compartan el mismo `OkHttpClient` con el interceptor del token. Un error HTTP llega como `HttpException`: lee `errorBody()` y conviértelo a la forma común de errores.
 
 ## Cómo probar
 

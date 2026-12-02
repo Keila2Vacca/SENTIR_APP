@@ -5,6 +5,16 @@ import co.edu.ufpso.sentir.data.network.PersonasApi
 import co.edu.ufpso.sentir.data.network.SentirError
 import co.edu.ufpso.sentir.data.network.safeApiCall
 
+sealed class PersonasError(mensaje: String) : Exception(mensaje) {
+    class SolicitudCerrada :
+        PersonasError("El reporte ya está cerrado; el perfil ya no está disponible")
+
+    class NoRegistrado : PersonasError("Esta persona no registró perfil médico")
+
+    class ServicioNoDisponible :
+        PersonasError("No se pudo verificar el reporte; intenta de nuevo")
+}
+
 interface PersonasRepository {
     suspend fun obtenerPerfil(idCiudadano: String): Result<PerfilPersona>
 }
@@ -27,13 +37,13 @@ class PersonasRepositoryImpl(
             error.status == 401 -> error
 
             error.status == 403 && error.codigo == "SIN_SOLICITUD_ACTIVA" ->
-                SentirError.Validacion("El reporte ya está cerrado; el perfil ya no está disponible")
+                PersonasError.SolicitudCerrada()
 
             error.status == 404 && error.codigo == "PERFIL_NO_REGISTRADO" ->
-                SentirError.Validacion("Esta persona no registró perfil médico")
+                PersonasError.NoRegistrado()
 
             error.status == 503 || error.codigo == "SERVICIO_NO_DISPONIBLE" ->
-                SentirError.Red("No se pudo verificar el reporte; intenta de nuevo")
+                PersonasError.ServicioNoDisponible()
 
             else -> error
         }

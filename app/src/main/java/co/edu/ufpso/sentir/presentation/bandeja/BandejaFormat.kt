@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.filled.Construction
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.WaterDrop
@@ -23,6 +23,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import co.edu.ufpso.sentir.data.model.UbicacionResumen
+import co.edu.ufpso.sentir.ui.theme.SentirAzul
+import co.edu.ufpso.sentir.ui.theme.SentirTextoSecundario
+import co.edu.ufpso.sentir.ui.theme.SentirVerde
 import co.edu.ufpso.sentir.ui.theme.SeveridadAlto
 import co.edu.ufpso.sentir.ui.theme.SeveridadBajo
 import co.edu.ufpso.sentir.ui.theme.SeveridadCritico
@@ -67,7 +70,7 @@ object BandejaFormat {
         "incendio" -> Icons.Filled.LocalFireDepartment
         "derrumbe" -> Icons.Filled.Construction
         "inundacion" -> Icons.Filled.WaterDrop
-        else -> Icons.Filled.HelpOutline
+        else -> Icons.AutoMirrored.Filled.HelpOutline
     }
 
     fun ubicacionTexto(ubicacion: UbicacionResumen): String {
@@ -92,6 +95,61 @@ object BandejaFormat {
         }
         val hora = fecha.atZone(zonaBogota).format(formatoHora)
         return "$hace · $hora"
+    }
+
+    private val formatoFechaHora: DateTimeFormatter =
+        DateTimeFormatter.ofPattern("d 'de' MMMM 'de' yyyy, h:mm a", Locale.forLanguageTag("es-CO"))
+
+    fun fechaHoraBogota(fechaIso: String?): String {
+        if (fechaIso.isNullOrBlank()) return "Sin registro"
+        return try {
+            Instant.parse(fechaIso).atZone(zonaBogota).format(formatoFechaHora)
+        } catch (_: Exception) {
+            fechaIso
+        }
+    }
+
+    fun coordenadas(latitud: Double?, longitud: Double?): String? {
+        if (latitud == null || longitud == null) return null
+        return String.format(Locale.US, "%.5f, %.5f", latitud, longitud)
+    }
+
+    fun distanciaTexto(km: Double?, minutos: Int? = null): String? {
+        if (km == null) return null
+        val distancia = String.format(Locale.forLanguageTag("es-CO"), "%.1f km", km)
+        return if (minutos != null) "$distancia · ~$minutos min" else distancia
+    }
+
+    fun categoriaTexto(categoria: String): String = when (categoria) {
+        "brigada" -> "Brigada"
+        "vehiculo_socorro" -> "Vehículo de socorro"
+        "equipo_tactico" -> "Equipo táctico"
+        "equipamiento_rescate" -> "Herramientas y equipamiento de rescate"
+        else -> categoria.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    fun especialidadTexto(especialidad: String): String = when (especialidad) {
+        "rescate_busqueda" -> "Rescate y búsqueda"
+        "atencion_medica" -> "Atención médica"
+        "control_incendio" -> "Control de incendio"
+        "logistica_traslado" -> "Logística y traslado"
+        else -> especialidad.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    fun unidadEstadoTexto(estado: String): String = when (estado) {
+        "disponible" -> "Disponible"
+        "ocupada" -> "Ocupada"
+        "mantenimiento" -> "Mantenimiento"
+        "fuera_servicio" -> "Fuera de servicio"
+        else -> estado.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    fun unidadEstadoColor(estado: String): Color = when (estado) {
+        "disponible" -> SentirVerde
+        "ocupada" -> SentirAzul
+        "mantenimiento" -> SeveridadMedio
+        "fuera_servicio" -> SeveridadCritico
+        else -> SentirTextoSecundario
     }
 }
 

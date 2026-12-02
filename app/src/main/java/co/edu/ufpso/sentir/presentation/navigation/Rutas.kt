@@ -25,4 +25,15 @@ data object RutaApoyo : RutaSentir
 data object RutaHistorial : RutaSentir
 
 @Serializable
-data object RutaPerfil : RutaSentir
+data object RutaInventario : RutaSentir
+
+@Serializable
+data class RutaPersona(
+    val idCiudadano: String,
+    val solicitudId: String,
+    val codigo: String,
+    val severidad: String,
+    val tipoNombre: String,
+    val nombreCiudadano: String,
+    val direccion: String? = null,
+) : RutaSentir
